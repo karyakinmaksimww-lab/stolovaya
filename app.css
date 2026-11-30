@@ -89,8 +89,11 @@ main{padding:28px clamp(16px,3vw,40px) 60px;max-width:1180px;width:100%}
 /* ---------- выдача ---------- */
 .scan{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
 .cam{position:relative;aspect-ratio:1;background:#14161b;border-radius:var(--r);overflow:hidden;display:grid;place-items:center;color:#c8ccd5;text-align:center}
-#reader{position:absolute;inset:0}
-#reader video{width:100%!important;height:100%!important;object-fit:cover}
+#vid{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.guide{position:absolute;left:50%;top:50%;width:64%;aspect-ratio:1;transform:translate(-50%,-50%);border:3px solid rgba(255,255,255,.95);border-radius:20px;box-shadow:0 0 0 9999px rgba(0,0,0,.28);pointer-events:none}
+.flash{position:absolute;left:0;right:0;bottom:0;padding:18px 20px;color:#fff;text-align:left;z-index:2;display:grid;gap:2px}
+.flash b{font:700 26px/1.1 Rubik,sans-serif}.flash span{font-size:17px;font-weight:600}.flash small{font-size:14px;opacity:.9}
+.flash.ok{background:rgba(3,111,48,.94)}.flash.bad{background:rgba(196,13,49,.94)}.flash.warn{background:rgba(214,128,0,.95)}
 .cam .ph{padding:24px;display:grid;gap:14px;justify-items:center;z-index:1}
 .result{border-radius:var(--r);padding:22px;min-height:180px;display:grid;align-content:center;gap:6px;background:#fff;border:1.5px dashed var(--line);color:var(--mute);text-align:center}
 .result.ok{background:var(--green-l);border:0;color:var(--ink);text-align:left}
