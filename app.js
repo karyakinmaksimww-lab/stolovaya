@@ -100,15 +100,18 @@ $('#vOut').addEventListener('click', doLogout);
 $('#logout').addEventListener('click', doLogout);
 $('#logout2').addEventListener('click', doLogout);
 
-onAuthStateChanged(auth, u => {
+onAuthStateChanged(auth, async u => {
   unsubs.forEach(f => f()); unsubs = []; O = null; EMPS = new Map(); MEALS = []; PRICES = [];
   if (!u) { U = null; show('auth'); return; }
+  if (!u.emailVerified) { try { await u.reload(); } catch (e) { } u = auth.currentUser; }
   if (!u.emailVerified) { showVerify(u); return; }
+  try { const r = await u.getIdTokenResult(); if (!r.claims.email_verified) await u.getIdToken(true); } catch (e) { }
   start(u);
 });
 
 /* ================= запуск приложения ================= */
 function start(u) {
+  unsubs.forEach(f => f()); unsubs = [];
   U = u;
   const oref = doc(db, ...ownerPath());
   $('#navLinks').innerHTML = PAGES.map(([k, t]) => '<a href="#' + k + '" data-p="' + k + '">' + ico(k) + esc(t) + '</a>').join('');
@@ -238,6 +241,7 @@ $('#manual').addEventListener('submit', async e => {
 });
 
 async function issue(empId) {
+  if (!O) return result('bad', 'Подождите', null, 'Данные ещё загружаются');
   const e = EMPS.get(empId);
   if (!e) return result('bad', 'Сотрудник не найден', null, 'Возможно, его удалили');
   if (!(O.price > 0)) return result('warn', 'Цена не задана', e, 'Укажите цену обеда в настройках');
@@ -317,6 +321,7 @@ function renderEmps() {
 $('#eSearch').addEventListener('input', renderEmps);
 
 async function addEmployees(rows) {
+  if (!O) throw new Error('Профиль ещё не загрузился');
   // rows: [{name, phone}]; пачками по 200 (по 2 записи на сотрудника)
   for (let i = 0; i < rows.length; i += 200) {
     const b = writeBatch(db);
