@@ -12,7 +12,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=Rubik:wght@600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="app.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
 </head>
 <body>
@@ -100,7 +100,7 @@
         <div class="page-head"><h1>Выдача обедов</h1><span class="muted" id="sPrice"></span></div>
         <div class="scan">
           <div class="stack-v">
-            <div class="cam"><div id="reader"></div>
+            <div class="cam"><video id="vid" playsinline muted autoplay hidden></video><div class="guide" id="guide" hidden></div><div class="flash" id="flash" hidden></div>
               <div class="ph" id="camPh"><svg class="ico" style="width:42px;height:42px" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 12h10"/></svg>
                 <span>Камера выключена</span><button class="btn pri" id="camOn">Включить камеру</button><span class="small" id="camErr"></span></div>
             </div>
