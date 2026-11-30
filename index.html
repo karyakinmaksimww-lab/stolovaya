@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://cdn.sheetjs.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.firebaseapp.com; frame-src https://*.firebaseapp.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Столовая · 12 месяцев</title>
+<link rel="icon" href="icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=Rubik:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+</head>
+<body>
+
+<!-- Загрузка -->
+<div id="boot" class="pub"><p class="muted">Загрузка…</p></div>
+
+<!-- Вход / регистрация -->
+<section id="auth" class="auth" hidden>
+  <div class="side">
+    <img src="logo.png" alt="12 месяцев" style="width:150px;background:#fff;border-radius:12px;padding:10px">
+    <div>
+      <h1>Обеды без бумажных талонов</h1>
+      <p>Сотрудник показывает QR на раздаче, обед записывается сам, удержания считаются к концу месяца.</p>
+    </div>
+    <svg class="stripes" viewBox="0 0 200 200" aria-hidden="true"><g stroke-width="28" stroke-linecap="round"><path d="M30 170 170 30" stroke="#036f30"/><path d="M80 190 190 80" stroke="#f49900"/><path d="M10 120 120 10" stroke="#0a418a"/></g></svg>
+  </div>
+  <div class="form">
+    <form class="box" id="fLogin" novalidate>
+      <h2>Вход</h2>
+      <label>Почта<input type="email" id="lEmail" autocomplete="username" required></label>
+      <label>Пароль<input type="password" id="lPass" autocomplete="current-password" required></label>
+      <div class="err" id="lErr"></div>
+      <button class="btn pri" type="submit">Войти</button>
+      <div class="switch">Нет аккаунта? <button type="button" data-go="fReg">Зарегистрироваться</button><br><button type="button" data-go="fReset">Забыли пароль?</button></div>
+    </form>
+    <form class="box" id="fReg" novalidate hidden>
+      <h2>Регистрация</h2>
+      <label>Название столовой<input id="rCompany" maxlength="120" placeholder="Столовая «12 месяцев»" required></label>
+      <label>Почта<input type="email" id="rEmail" autocomplete="username" required></label>
+      <label>Пароль (не меньше 8 символов)<input type="password" id="rPass" autocomplete="new-password" minlength="8" required></label>
+      <div class="err" id="rErr"></div>
+      <button class="btn pri" type="submit">Создать аккаунт</button>
+      <div class="switch">Уже есть аккаунт? <button type="button" data-go="fLogin">Войти</button></div>
+    </form>
+    <form class="box" id="fReset" novalidate hidden>
+      <h2>Восстановление пароля</h2>
+      <label>Почта<input type="email" id="pEmail" autocomplete="username" required></label>
+      <div class="err" id="pErr"></div>
+      <button class="btn pri" type="submit">Прислать ссылку</button>
+      <div class="switch"><button type="button" data-go="fLogin">Назад ко входу</button></div>
+    </form>
+  </div>
+</section>
+
+<!-- Подтверждение почты -->
+<section id="verify" class="pub" hidden>
+  <div class="card">
+    <img class="logo" src="logo.png" alt="12 месяцев">
+    <h2>Подтвердите почту</h2>
+    <p class="muted">Мы отправили письмо на <b id="vEmail"></b>. Откройте ссылку из письма (проверьте «Спам»), затем вернитесь сюда.</p>
+    <button class="btn pri" id="vDone">Я подтвердил</button>
+    <button class="btn" id="vResend">Отправить письмо ещё раз</button>
+    <button class="btn ghost" id="vOut">Выйти</button>
+    <div class="err" id="vErr"></div>
+  </div>
+</section>
+
+<!-- Приложение -->
+<div id="shell" class="shell" hidden>
+  <nav class="side-nav" id="sideNav">
+    <img class="logo" src="logo.png" alt="12 месяцев">
+    <div id="navLinks"></div>
+    <div class="foot"><b id="sideCompany"></b><span id="sideEmail"></span><button class="btn sm" id="logout">Выйти</button></div>
+  </nav>
+  <div>
+    <header class="top-bar"><img src="logo.png" alt="12 месяцев"><b id="topCompany" class="small"></b></header>
+    <main>
+      <!-- Дашборд -->
+      <section data-page="dash" hidden>
+        <div class="page-head"><h1>Сводка</h1><span class="muted" id="dToday"></span></div>
+        <div class="card" id="onboard" hidden style="margin-bottom:16px">
+          <h2>С чего начать</h2>
+          <ol class="steps" id="obSteps"></ol>
+        </div>
+        <div class="kpis" id="dKpi"></div>
+        <div class="grid2">
+          <div class="card"><h3>Обеды по дням месяца</h3><div class="bars" id="dBars"></div></div>
+          <div class="card"><h3>Больше всех за месяц</h3><ul class="list" id="dTop"></ul></div>
+        </div>
+      </section>
+
+      <!-- Выдача -->
+      <section data-page="scan" hidden>
+        <div class="page-head"><h1>Выдача обедов</h1><span class="muted" id="sPrice"></span></div>
+        <div class="scan">
+          <div class="stack-v">
+            <div class="cam"><div id="reader"></div>
+              <div class="ph" id="camPh"><svg class="ico" style="width:42px;height:42px" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 12h10"/></svg>
+                <span>Камера выключена</span><button class="btn pri" id="camOn">Включить камеру</button><span class="small" id="camErr"></span></div>
+            </div>
+            <div class="row"><button class="btn" id="camOff" hidden>Выключить камеру</button></div>
+            <form class="card row" id="manual">
+              <input class="grow" id="mName" list="empList" placeholder="Нет QR? Найдите по фамилии" autocomplete="off">
+              <datalist id="empList"></datalist>
+              <button class="btn" type="submit">Выдать вручную</button>
+            </form>
+          </div>
+          <div class="stack-v">
+            <div class="result" id="res">Наведите камеру на QR-код сотрудника</div>
+            <div class="card"><div class="row" style="justify-content:space-between"><h3>Выдано сегодня</h3><span class="pill" id="sCount">0</span></div><ul class="list" id="sFeed"></ul></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Сотрудники -->
+      <section data-page="emps" hidden>
+        <div class="page-head"><h1>Сотрудники</h1>
+          <div class="row"><button class="btn" id="xlsTpl">Шаблон Excel</button><label class="btn" style="display:inline-flex;font-size:16px">Загрузить из Excel<input type="file" id="xlsIn" accept=".xlsx,.xls,.csv" hidden></label></div>
+        </div>
+        <form class="card row" id="addEmp" style="margin-bottom:16px">
+          <input class="grow" id="eName" maxlength="120" placeholder="ФИО" required>
+          <input id="ePhone" type="tel" maxlength="20" placeholder="WhatsApp, напр. 87011234567" style="flex:1 1 200px">
+          <button class="btn pri" type="submit">Добавить</button>
+        </form>
+        <div class="card">
+          <div class="row" style="justify-content:space-between;margin-bottom:8px"><input id="eSearch" placeholder="Поиск по ФИО" style="max-width:320px"><span class="muted small" id="eCount"></span></div>
+          <div class="scroll"><table class="stack"><thead><tr><th>ФИО</th><th>Телефон</th><th class="n">Обедов в месяце</th><th></th></tr></thead><tbody id="eBody"></tbody></table></div>
+        </div>
+      </section>
+
+      <!-- Удержания -->
+      <section data-page="report" hidden>
+        <div class="page-head"><h1>Удержания</h1>
+          <div class="row"><select id="rMonth" style="width:auto"></select><button class="btn pri" id="rXls">Скачать Excel</button></div>
+        </div>
+        <div class="kpis" id="rKpi"></div>
+        <div class="card"><div class="scroll"><table class="stack"><thead><tr><th>Сотрудник</th><th class="n">Обедов</th><th class="n">Сумма</th><th></th></tr></thead><tbody id="rBody"></tbody><tfoot id="rFoot"></tfoot></table></div></div>
+      </section>
+
+      <!-- Настройки -->
+      <section data-page="settings" hidden>
+        <div class="page-head"><h1>Настройки</h1></div>
+        <div class="grid2">
+          <div class="stack-v">
+            <form class="card stack-v" id="setCompany"><h2>Столовая</h2>
+              <label>Название<input id="stCompany" maxlength="120" required></label>
+              <label>Обедов в день на одного сотрудника<input id="stLimit" type="number" min="1" max="10" required></label>
+              <button class="btn pri" type="submit">Сохранить</button></form>
+            <form class="card stack-v" id="setPrice"><h2>Цена обеда</h2>
+              <p class="muted small" style="margin:0">Новая цена действует с момента сохранения. Уже выданные обеды остаются по старой цене.</p>
+              <label>Цена, ₸<input id="stPrice" type="number" min="0" max="1000000" step="1" required></label>
+              <button class="btn pri" type="submit">Применить цену</button>
+              <div><h3 style="margin-bottom:6px">История цен</h3><ul class="list" id="stHist"></ul></div></form>
+          </div>
+          <div class="stack-v">
+            <form class="card stack-v" id="setPass"><h2>Безопасность</h2>
+              <input type="email" id="spUser" autocomplete="username" hidden>
+              <label>Текущий пароль<input type="password" id="spOld" autocomplete="current-password" required></label>
+              <label>Новый пароль (от 8 символов)<input type="password" id="spNew" autocomplete="new-password" minlength="8" required></label>
+              <label>Повторите новый пароль<input type="password" id="spNew2" autocomplete="new-password" minlength="8" required></label>
+              <div class="err" id="spErr"></div>
+              <button class="btn pri" type="submit">Сменить пароль</button></form>
+            <div class="card stack-v"><h2>Аккаунт</h2><p class="muted" style="margin:0">Почта: <b id="stEmail"></b></p><button class="btn" id="logout2">Выйти из аккаунта</button></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <nav class="tabbar" id="tabbar"></nav>
+</div>
+
+<div class="dlg" id="dlg" hidden><div class="in" id="dlgIn" role="dialog" aria-modal="true"></div></div>
+<div class="toast" id="toast" role="status"></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

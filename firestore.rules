@@ -1,0 +1,140 @@
+rules_version = '2';
+
+// Столовая «12 месяцев»
+// Каждый владелец видит только свои данные: owners/{свой uid}/...
+// Публично (без входа) можно прочитать ровно один документ по секретному ключу из ссылки:
+//   badges/{ключ}  — имя сотрудника для страницы с QR
+//   shares/{id}    — снимок отчёта, который владелец отправил сотруднику
+// Перебирать списки badges и shares нельзя никому.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+    function isMe(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+    function str(v, max) {
+      return v is string && v.size() <= max;
+    }
+    function nonEmpty(v, max) {
+      return str(v, max) && v.size() > 0;
+    }
+    function data() {
+      return request.resource.data;
+    }
+
+    // ---------- владелец ----------
+    match /owners/{uid} {
+      allow get: if isMe(uid);
+      allow list: if false;
+      allow create: if isMe(uid)
+        && data().keys().hasOnly(['company', 'email', 'price', 'limit', 'createdAt'])
+        && nonEmpty(data().company, 120)
+        && data().price == 0
+        && data().limit == 1;
+      allow update: if isMe(uid)
+        && data().diff(resource.data).affectedKeys().hasOnly(['company', 'price', 'limit', 'updatedAt'])
+        && nonEmpty(data().company, 120)
+        && data().price is number && data().price >= 0 && data().price <= 1000000
+        && data().limit is int && data().limit >= 1 && data().limit <= 10;
+      allow delete: if false;
+
+      // сотрудники
+      match /employees/{empId} {
+        allow read, delete: if isMe(uid);
+        allow create: if isMe(uid)
+          && data().keys().hasOnly(['name', 'phone', 'token', 'createdAt'])
+          && nonEmpty(data().name, 120) && str(data().phone, 20)
+          && str(data().token, 64) && data().token.size() >= 20;
+        allow update: if isMe(uid)
+          && data().diff(resource.data).affectedKeys().hasOnly(['name', 'phone', 'token', 'updatedAt'])
+          && nonEmpty(data().name, 120) && str(data().phone, 20)
+          && str(data().token, 64) && data().token.size() >= 20;
+      }
+
+      // выдачи обедов: цена фиксируется в момент выдачи и больше не меняется
+      match /meals/{mealId} {
+        allow read: if isMe(uid);
+        allow create: if isMe(uid)
+          && data().keys().hasOnly(['empId', 'name', 'date', 'time', 'price', 'at', 'cancelled'])
+          && nonEmpty(data().empId, 64) && nonEmpty(data().name, 120)
+          && data().date is string && data().date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && data().time is string && data().time.matches('^[0-9]{2}:[0-9]{2}$')
+          && data().price is number && data().price >= 0 && data().price <= 1000000
+          && data().cancelled == false
+          && data().at == request.time;
+        // разрешена только отмена
+        allow update: if isMe(uid)
+          && resource.data.cancelled == false
+          && data().diff(resource.data).affectedKeys().hasOnly(['cancelled', 'cancelledAt'])
+          && data().cancelled == true;
+        allow delete: if false;
+      }
+
+      // счётчик обедов сотрудника за день (лимит в день)
+      match /daily/{dayId} {
+        allow read: if isMe(uid);
+        allow create, update: if isMe(uid)
+          && data().keys().hasOnly(['n', 'last'])
+          && data().n is int && data().n >= 0 && data().n <= 50
+          && str(data().last, 5);
+        allow delete: if false;
+      }
+
+      // история цен — только добавление
+      match /prices/{priceId} {
+        allow read: if isMe(uid);
+        allow create: if isMe(uid)
+          && data().keys().hasOnly(['price', 'from', 'at'])
+          && data().price is number && data().price >= 0 && data().price <= 1000000
+          && data().from is string && data().from.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && data().at == request.time;
+        allow update, delete: if false;
+      }
+
+      match /{other=**} {
+        allow read, write: if false;
+      }
+    }
+
+    // ---------- QR-пропуск сотрудника ----------
+    match /badges/{token} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if token.size() >= 20 && token.size() <= 64
+        && isMe(data().ownerId)
+        && data().keys().hasOnly(['ownerId', 'empId', 'name', 'company'])
+        && nonEmpty(data().empId, 64) && nonEmpty(data().name, 120) && nonEmpty(data().company, 120)
+        && exists(/databases/$(database)/documents/owners/$(request.auth.uid));
+      allow update: if isMe(resource.data.ownerId)
+        && data().ownerId == resource.data.ownerId
+        && data().empId == resource.data.empId
+        && data().keys().hasOnly(['ownerId', 'empId', 'name', 'company'])
+        && nonEmpty(data().name, 120) && nonEmpty(data().company, 120);
+      allow delete: if isMe(resource.data.ownerId);
+    }
+
+    // ---------- отчёт, отправленный сотруднику ----------
+    match /shares/{shareId} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if isMe(data().ownerId)
+        && data().keys().hasOnly(['ownerId', 'company', 'name', 'month', 'count', 'total', 'items', 'at'])
+        && nonEmpty(data().company, 120) && nonEmpty(data().name, 120)
+        && data().month is string && data().month.matches('^[0-9]{4}-[0-9]{2}$')
+        && data().count is int && data().count >= 0 && data().count <= 1000
+        && data().total is number && data().total >= 0
+        && data().items is list && data().items.size() <= 300
+        && data().at == request.time;
+      allow update: if false;
+      allow delete: if isMe(resource.data.ownerId);
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
