@@ -154,7 +154,7 @@ function route() {
   current = PAGES.some(p => p[0] === h) ? h : 'dash';
   document.querySelectorAll('[data-page]').forEach(s => s.hidden = s.dataset.page !== current);
   document.querySelectorAll('[data-p]').forEach(a => a.classList.toggle('on', a.dataset.p === current));
-  if (current !== 'scan') stopCam();
+  if (current !== 'scan' && stream) stopCam();
   refresh(true);
   window.scrollTo(0, 0);
 }
@@ -196,23 +196,49 @@ function renderDash() {
 }
 
 /* ================= выдача ================= */
-let cam = null, lastCode = '', lastAt = 0, busy = false;
+let stream = null, scanTimer = null, detector = null, lastCode = '', lastAt = 0, busy = false;
+const cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true });
 $('#camOn').addEventListener('click', startCam);
 $('#camOff').addEventListener('click', stopCam);
 async function startCam() {
   $('#camErr').textContent = '';
-  if (!window.Html5Qrcode) { $('#camErr').textContent = 'Сканер не загрузился, обновите страницу'; return; }
+  if (!navigator.mediaDevices?.getUserMedia) { $('#camErr').textContent = 'Браузер не даёт камеру. Откройте сайт в Safari или Chrome.'; return; }
   try {
-    cam = new window.Html5Qrcode('reader', { verbose: false });
-    await cam.start({ facingMode: 'environment' }, { fps: 10, qrbox: (w, h) => { const s = Math.floor(Math.min(w, h) * 0.7); return { width: s, height: s }; } }, onCode, () => { });
-    $('#camPh').hidden = true; $('#camOff').hidden = false;
-  } catch (e) {
-    cam = null; $('#camErr').textContent = 'Нет доступа к камере. Разрешите камеру в браузере.';
-  }
+    stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } });
+  } catch (e) { stream = null; $('#camErr').textContent = 'Нет доступа к камере. Разрешите камеру в настройках браузера.'; return; }
+  const v = $('#vid'); v.srcObject = stream; v.hidden = false;
+  try { await v.play(); } catch (e) { }
+  detector = null;
+  if ('BarcodeDetector' in window) { try { const f = await window.BarcodeDetector.getSupportedFormats(); if (f.includes('qr_code')) detector = new window.BarcodeDetector({ formats: ['qr_code'] }); } catch (e) { } }
+  if (!detector && !window.jsQR) { $('#camErr').textContent = 'Сканер не загрузился, обновите страницу'; stopCam(); return; }
+  $('#camPh').hidden = true; $('#guide').hidden = false; $('#camOff').hidden = false;
+  scanLoop();
 }
-async function stopCam() {
-  if (cam) { try { await cam.stop(); cam.clear(); } catch (e) { } cam = null; }
-  $('#camPh').hidden = false; $('#camOff').hidden = true;
+async function scanLoop() {
+  if (!stream) return;
+  const v = $('#vid');
+  if (v.readyState >= 2 && !busy && v.videoWidth) {
+    try {
+      let text = null;
+      if (detector) { const r = await detector.detect(v); if (r.length) text = r[0].rawValue; }
+      else {
+        const w = v.videoWidth, h = v.videoHeight, s = Math.min(1, 800 / Math.max(w, h));
+        cv.width = Math.round(w * s); cv.height = Math.round(h * s);
+        cx.drawImage(v, 0, 0, cv.width, cv.height);
+        const d = cx.getImageData(0, 0, cv.width, cv.height);
+        const r = window.jsQR(d.data, d.width, d.height, { inversionAttempts: 'dontInvert' });
+        if (r && r.data) text = r.data;
+      }
+      if (text) onCode(text);
+    } catch (e) { }
+  }
+  scanTimer = setTimeout(scanLoop, detector ? 120 : 160);
+}
+function stopCam() {
+  clearTimeout(scanTimer); scanTimer = null;
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  const v = $('#vid'); if (v) { v.srcObject = null; v.hidden = true; }
+  $('#camPh').hidden = false; $('#guide').hidden = true; $('#camOff').hidden = true; $('#flash').hidden = true;
 }
 function onCode(text) {
   const now = Date.now();
@@ -270,6 +296,13 @@ async function issue(empId) {
 function result(kind, st, e, meta) {
   const r = $('#res'); r.className = 'result ' + kind;
   r.innerHTML = '<div class="st">' + esc(st) + '</div>' + (e ? '<div class="nm">' + esc(e.name) + '</div>' : '') + '<div class="muted">' + esc(meta) + '</div>';
+  const f = $('#flash');
+  if (stream) {
+    f.className = 'flash ' + kind; f.hidden = false;
+    f.innerHTML = '<b>' + esc(st) + '</b>' + (e ? '<span>' + esc(e.name) + '</span>' : '') + '<small>' + esc(meta) + '</small>';
+    clearTimeout(result.t); result.t = setTimeout(() => { f.hidden = true; }, 3500);
+  }
+  try { navigator.vibrate?.(kind === 'ok' ? 80 : [60, 60, 60]); } catch (x) { }
 }
 let actx;
 function beep(ok) {
