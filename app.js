@@ -242,7 +242,7 @@ function stopCam() {
 }
 function onCode(text) {
   const now = Date.now();
-  if (busy || (text === lastCode && now - lastAt < 5000)) return;
+  if (busy || (text === lastCode && now - lastAt < 8000)) return;
   lastCode = text; lastAt = now; handleCode(text);
 }
 async function handleCode(text) {
@@ -300,7 +300,7 @@ function result(kind, st, e, meta) {
   if (stream) {
     f.className = 'flash ' + kind; f.hidden = false;
     f.innerHTML = '<b>' + esc(st) + '</b>' + (e ? '<span>' + esc(e.name) + '</span>' : '') + '<small>' + esc(meta) + '</small>';
-    clearTimeout(result.t); result.t = setTimeout(() => { f.hidden = true; }, 3500);
+    clearTimeout(result.t); result.t = setTimeout(() => { f.hidden = true; }, 6000);
   }
   try { navigator.vibrate?.(kind === 'ok' ? 80 : [60, 60, 60]); } catch (x) { }
 }
