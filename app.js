@@ -7,7 +7,7 @@ import {
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
   doc, getDoc, getDocs, setDoc, updateDoc, addDoc, collection, query, where, orderBy, onSnapshot,
-  runTransaction, writeBatch, serverTimestamp
+  runTransaction, writeBatch, serverTimestamp, deleteField
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 import { firebaseConfig, DB_ID } from './config.js';
 import {
@@ -172,19 +172,42 @@ function refresh(full) {
 const live = () => MEALS.filter(m => !m.cancelled);
 
 /* ================= сводка ================= */
-function renderDash() {
-  const t = dkey(), all = live(), today = all.filter(m => m.date === t);
-  const sum = a => a.reduce((s, m) => s + m.price, 0);
-  $('#dToday').textContent = new Date().toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' });
+let selDay = dkey(); const dayCache = {};
+async function dayMeals(d) {
+  if (d.slice(0, 7) === mkey()) return MEALS.filter(m => m.date === d);
+  if (dayCache[d]) return dayCache[d];
+  const s = await getDocs(query(collection(db, ...ownerPath(), 'meals'), where('date', '==', d)));
+  return (dayCache[d] = s.docs.map(x => ({ id: x.id, ...x.data() })));
+}
+const sumP = a => a.reduce((s, m) => s + m.price, 0);
+async function renderDay() {
+  const d = selDay, isT = d === dkey(), all = live();
+  let list = [];
+  try { list = await dayMeals(d); } catch (e) { console.error(e); toast('Не удалось загрузить день'); }
+  if (d !== selDay) return;
+  const ok = list.filter(m => !m.cancelled), lbl = isT ? 'сегодня' : 'за ' + dateRu(d);
+  $('#dDate').value = d; $('#dDate').max = dkey(); $('#dTodayBtn').hidden = isT;
   $('#dKpi').innerHTML = [
-    ['Обедов сегодня', today.length, 'var(--red)'], ['Сегодня на сумму', money(sum(today)), 'var(--green)'],
-    ['Обедов за месяц', all.length, 'var(--blue)'], ['К удержанию за месяц', money(sum(all)), 'var(--orange)']
-  ].map(k => '<div class="kpi" style="--c:' + k[2] + '"><span>' + k[0] + '</span><b>' + esc(k[1]) + '</b></div>').join('');
+    ['Обедов ' + lbl, ok.length, 'var(--red)'], ['Сумма ' + lbl, money(sumP(ok)), 'var(--green)'],
+    ['Обедов за месяц', all.length, 'var(--blue)'], ['К удержанию за месяц', money(sumP(all)), 'var(--orange)']
+  ].map(k => '<div class="kpi" style="--c:' + k[2] + '"><span>' + esc(k[0]) + '</span><b>' + esc(k[1]) + '</b></div>').join('');
+  $('#dDayTitle').textContent = 'Кто обедал ' + (isT ? 'сегодня' : dateRu(d) + ' ' + d.slice(0, 4));
+  $('#dDayCount').textContent = ok.length;
+  const srt = list.slice().sort((a, b) => a.time.localeCompare(b.time));
+  $('#dDayList').innerHTML = srt.length ? srt.map(m => '<li' + (m.cancelled ? ' style="opacity:.5;text-decoration:line-through"' : '') + '><time>' + esc(m.time) + '</time><span>' + esc(m.name) + '</span><span class="r">' + money(m.price) + '</span></li>').join('') : '<li class="muted">В этот день обедов не было</li>';
+  document.querySelectorAll('#dBars .b').forEach(b => b.classList.toggle('sel', b.dataset.day === d));
+}
+$('#dDate').addEventListener('change', () => { const v = $('#dDate').value; selDay = v && v <= dkey() ? v : dkey(); renderDash(); });
+$('#dTodayBtn').addEventListener('click', () => { selDay = dkey(); renderDash(); });
+$('#dBars').addEventListener('click', e => { const b = e.target.closest('.b'); if (b?.dataset.day && b.dataset.day <= dkey()) { selDay = b.dataset.day; renderDash(); } });
+function renderDash() {
+  const all = live();
+  renderDay();
 
   const now = new Date(), days = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate(), cnt = Array(days).fill(0);
   all.forEach(m => cnt[+m.date.slice(8) - 1]++);
   const mx = Math.max(1, ...cnt);
-  $('#dBars').innerHTML = cnt.map((c, i) => '<div class="b' + (i + 1 === now.getDate() ? ' today' : '') + '" title="' + (i + 1) + ' число: ' + c + '"><i style="height:' + (c / mx * 100) + '%"></i><small>' + ((i + 1) % 5 === 0 || i === 0 ? i + 1 : '') + '</small></div>').join('');
+  $('#dBars').innerHTML = cnt.map((c, i) => '<div class="b' + (i + 1 === now.getDate() ? ' today' : '') + (mkey() + '-' + pad(i + 1) === selDay ? ' sel' : '') + '" data-day="' + mkey() + '-' + pad(i + 1) + '" title="' + (i + 1) + ' число: ' + c + '"><i style="height:' + (c / mx * 100) + '%"></i><small>' + ((i + 1) % 5 === 0 || i === 0 ? i + 1 : '') + '</small></div>').join('');
 
   const by = {}; all.forEach(m => { (by[m.empId] ||= { name: m.name, n: 0, s: 0 }); by[m.empId].n++; by[m.empId].s += m.price; });
   const top = Object.values(by).sort((a, b) => b.s - a.s).slice(0, 6);
@@ -201,6 +224,7 @@ const cv = document.createElement('canvas'), cx = cv.getContext('2d', { willRead
 $('#camOn').addEventListener('click', startCam);
 $('#camOff').addEventListener('click', stopCam);
 async function startCam() {
+  audio();   // звук разрешается только после нажатия кнопки
   $('#camErr').textContent = '';
   if (!navigator.mediaDevices?.getUserMedia) { $('#camErr').textContent = 'Браузер не даёт камеру. Откройте сайт в Safari или Chrome.'; return; }
   try {
@@ -240,10 +264,14 @@ function stopCam() {
   const v = $('#vid'); if (v) { v.srcObject = null; v.hidden = true; }
   $('#camPh').hidden = false; $('#guide').hidden = true; $('#camOff').hidden = true; $('#flash').hidden = true;
 }
+const seen = new Map(); let pauseUntil = 0;
 function onCode(text) {
   const now = Date.now();
-  if (busy || (text === lastCode && now - lastAt < 8000)) return;
-  lastCode = text; lastAt = now; handleCode(text);
+  if (busy || now < pauseUntil) return;
+  const t = seen.get(text);
+  if (t && now - t < 120000) return;   // тот же QR 2 минуты не засчитываем повторно
+  seen.set(text, now); pauseUntil = now + 2500;
+  handleCode(text);
 }
 async function handleCode(text) {
   const m = /^12M:([A-Za-z0-9_-]{20,64})$/.exec(String(text).trim());
@@ -252,8 +280,9 @@ async function handleCode(text) {
   try {
     const b = await getDoc(doc(db, 'badges', m[1]));
     if (!b.exists() || b.data().ownerId !== U.uid) return result('bad', 'QR недействителен', null, 'Сотрудник удалён или код перевыпущен');
-    await issue(b.data().empId);
-  } catch (e) { result('bad', 'Ошибка', null, navigator.onLine ? 'Попробуйте ещё раз' : 'Нет интернета'); }
+    const k = await issue(b.data().empId);
+    if (k === 'bad') seen.delete(text);
+  } catch (e) { seen.delete(text); result('bad', 'Ошибка', null, navigator.onLine ? 'Попробуйте ещё раз' : 'Нет интернета'); }
   finally { busy = false; }
 }
 $('#manual').addEventListener('submit', async e => {
@@ -271,7 +300,7 @@ async function issue(empId) {
   const e = EMPS.get(empId);
   if (!e) return result('bad', 'Сотрудник не найден', null, 'Возможно, его удалили');
   if (!(O.price > 0)) return result('warn', 'Цена не задана', e, 'Укажите цену обеда в настройках');
-  const d = dkey(), t = hm(), price = O.price, limit = O.limit || 1;
+  const d = dkey(), t = hm(), price = O.price, limit = empLimit(e);
   const dref = doc(db, ...ownerPath(), 'daily', empId + '_' + d);
   const mref = doc(collection(db, ...ownerPath(), 'meals'));
   try {
@@ -283,14 +312,13 @@ async function issue(empId) {
       tx.set(mref, { empId, name: e.name, date: d, time: t, price, at: serverTimestamp(), cancelled: false });
       return { ok: true };
     });
-    if (r.over) { beep(false); return result('warn', 'Уже обедал', e, 'Сегодня в ' + r.last + (limit > 1 ? ' · лимит ' + limit + ' в день' : '')); }
-    beep(true);
+    if (r.over) { return result('warn', 'Уже обедал', e, 'Сегодня в ' + r.last + (limit > 1 ? ' · лимит ' + limit + ' в день' : '')); }
     const mine = live().filter(x => x.empId === empId);
     const n = mine.length + (mine.some(x => x.id === mref.id) ? 0 : 1), s = mine.reduce((a, x) => a + x.price, 0) + (mine.some(x => x.id === mref.id) ? 0 : price);
-    result('ok', 'Обед выдан', e, money(price) + ' · за месяц ' + n + ' обед. на ' + money(s));
+    return result('ok', 'Обед выдан', e, money(price) + ' · за месяц ' + n + ' обед. на ' + money(s));
   } catch (err) {
     console.error(err);
-    result('bad', 'Не записано', e, navigator.onLine ? 'Ошибка сохранения, повторите' : 'Нет интернета — выдача не записана');
+    return result('bad', 'Не записано', e, navigator.onLine ? 'Ошибка сохранения, повторите' : 'Нет интернета — выдача не записана');
   }
 }
 function result(kind, st, e, meta) {
@@ -302,15 +330,28 @@ function result(kind, st, e, meta) {
     f.innerHTML = '<b>' + esc(st) + '</b>' + (e ? '<span>' + esc(e.name) + '</span>' : '') + '<small>' + esc(meta) + '</small>';
     clearTimeout(result.t); result.t = setTimeout(() => { f.hidden = true; }, 6000);
   }
-  try { navigator.vibrate?.(kind === 'ok' ? 80 : [60, 60, 60]); } catch (x) { }
+  try { navigator.vibrate?.(kind === 'ok' ? 120 : [150, 80, 150, 80, 150]); } catch (x) { }
+  beep(kind);
+  return kind;
 }
 let actx;
-function beep(ok) {
+function audio() {
+  try { actx ||= new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); } catch (e) { }
+  return actx;
+}
+function tone(f, t0, dur, type, vol) {
+  const a = actx, o = a.createOscillator(), g = a.createGain(), s = a.currentTime + t0;
+  o.type = type; o.frequency.value = f;
+  g.gain.setValueAtTime(0.0001, s); g.gain.exponentialRampToValueAtTime(vol, s + 0.01);
+  g.gain.setValueAtTime(vol, s + dur - 0.03); g.gain.exponentialRampToValueAtTime(0.0001, s + dur);
+  o.connect(g); g.connect(a.destination); o.start(s); o.stop(s + dur + 0.02);
+}
+function beep(kind) {
+  if (!audio()) return;
   try {
-    actx ||= new AudioContext();
-    const o = actx.createOscillator(), g = actx.createGain();
-    o.frequency.value = ok ? 880 : 220; g.gain.value = .08; o.connect(g); g.connect(actx.destination);
-    o.start(); o.stop(actx.currentTime + (ok ? .12 : .3));
+    if (kind === 'ok') { tone(988, 0, 0.12, 'square', 0.6); tone(1319, 0.13, 0.25, 'square', 0.6); }          // «динь-дон» вверх
+    else if (kind === 'warn') { [0, 0.22, 0.44].forEach(t => tone(392, t, 0.16, 'sawtooth', 0.8)); }          // три коротких гудка
+    else { tone(185, 0, 0.7, 'sawtooth', 0.85); }                                                               // длинный низкий гудок
   } catch (e) { }
 }
 function renderScanFeed() {
@@ -344,14 +385,24 @@ function renderEmps() {
   live().forEach(m => cnt[m.empId] = (cnt[m.empId] || 0) + 1);
   const list = [...EMPS.values()].filter(e => !q || e.name.toLowerCase().includes(q)).sort((a, b) => a.name.localeCompare(b.name, 'ru'));
   $('#eCount').textContent = 'Всего: ' + EMPS.size;
-  $('#eBody').innerHTML = list.length ? list.map(e => '<tr><td><b>' + esc(e.name) + '</b></td><td>' + (e.phone ? esc(e.phone) : '<span class="muted">—</span>') + '</td><td class="n">' + (cnt[e.id] || 0) + '</td><td class="act"><div class="row" style="justify-content:flex-end">' +
+  const lim = e => '<select class="limsel" data-lim="' + esc(e.id) + '"><option value="">Общий (' + (O.limit || 1) + ')</option>' + [1, 2, 3, 4, 5].map(n => '<option value="' + n + '"' + (e.limit === n ? ' selected' : '') + '>' + n + '</option>').join('') + '</select>';
+  $('#eBody').innerHTML = list.length ? list.map(e => '<tr><td><b>' + esc(e.name) + '</b></td><td>' + (e.phone ? esc(e.phone) : '<span class="muted">—</span>') + '</td><td>' + lim(e) + '</td><td class="n">' + (cnt[e.id] || 0) + '</td><td class="act"><div class="row" style="justify-content:flex-end">' +
     '<a class="btn sm wa" target="_blank" rel="noopener" href="' + esc(waLink(e.phone, waBadgeText(e))) + '">WhatsApp</a>' +
     '<button class="btn sm" data-qr="' + esc(e.id) + '">QR</button>' +
     '<button class="btn sm" data-edit="' + esc(e.id) + '">Изменить</button>' +
     '<button class="btn sm danger" data-del="' + esc(e.id) + '">Удалить</button></div></td></tr>').join('')
-    : '<tr><td colspan="4" class="empty">' + (EMPS.size ? 'Никого не нашли' : 'Сотрудников пока нет. Добавьте вручную или загрузите Excel.') + '</td></tr>';
+    : '<tr><td colspan="5" class="empty">' + (EMPS.size ? 'Никого не нашли' : 'Сотрудников пока нет. Добавьте вручную или загрузите Excel.') + '</td></tr>';
 }
 $('#eSearch').addEventListener('input', renderEmps);
+const empLimit = e => e.limit || O.limit || 1;
+$('#eBody').addEventListener('change', async ev => {
+  const s = ev.target.closest('[data-lim]'); if (!s) return;
+  const v = parseInt(s.value, 10);
+  try {
+    await updateDoc(doc(db, ...ownerPath(), 'employees', s.dataset.lim), { limit: v >= 1 ? v : deleteField(), updatedAt: serverTimestamp() });
+    toast(v >= 1 ? 'Лимит: ' + v + ' в день' : 'Лимит как в настройках');
+  } catch (err) { console.error(err); toast('Не удалось сохранить лимит'); renderEmps(); }
+});
 
 async function addEmployees(rows) {
   if (!O) throw new Error('Профиль ещё не загрузился');
