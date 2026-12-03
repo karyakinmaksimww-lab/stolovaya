@@ -172,34 +172,66 @@ function refresh(full) {
 const live = () => MEALS.filter(m => !m.cancelled);
 
 /* ================= сводка ================= */
-let selDay = dkey(); const dayCache = {};
-async function dayMeals(d) {
-  if (d.slice(0, 7) === mkey()) return MEALS.filter(m => m.date === d);
-  if (dayCache[d]) return dayCache[d];
-  const s = await getDocs(query(collection(db, ...ownerPath(), 'meals'), where('date', '==', d)));
-  return (dayCache[d] = s.docs.map(x => ({ id: x.id, ...x.data() })));
+let selFrom = dkey(), selTo = dkey(); let rangeCache = {};
+const inSel = d => d >= selFrom && d <= selTo;
+async function rangeMeals(a, b) {
+  const m = mkey();
+  if (a.slice(0, 7) === m && b.slice(0, 7) === m) return MEALS.filter(x => x.date >= a && x.date <= b);
+  const k = a + '|' + b;
+  if (rangeCache[k]) return rangeCache[k];
+  const s = await getDocs(query(collection(db, ...ownerPath(), 'meals'), where('date', '>=', a), where('date', '<=', b)));
+  return (rangeCache[k] = s.docs.map(x => ({ id: x.id, ...x.data() })));
 }
 const sumP = a => a.reduce((s, m) => s + m.price, 0);
+const shortRu = k => { const [y, m, d] = k.split('-'); return +d + '.' + m; };
+function periodLabel(a, b) {
+  const t = dkey();
+  if (a === b) return a === t ? 'сегодня' : 'за ' + dateRu(a);
+  if (a.slice(0, 7) === b.slice(0, 7)) return 'за ' + (+a.slice(8)) + '–' + dateRu(b);
+  return 'за ' + dateRu(a) + ' – ' + dateRu(b);
+}
 async function renderDay() {
-  const d = selDay, isT = d === dkey(), all = live();
+  const a = selFrom, b = selTo, all = live(), one = a === b;
   let list = [];
-  try { list = await dayMeals(d); } catch (e) { console.error(e); toast('Не удалось загрузить день'); }
-  if (d !== selDay) return;
-  const ok = list.filter(m => !m.cancelled), lbl = isT ? 'сегодня' : 'за ' + dateRu(d);
-  $('#dDate').value = d; $('#dDate').max = dkey(); $('#dTodayBtn').hidden = isT;
+  try { list = await rangeMeals(a, b); } catch (e) { console.error(e); toast('Не удалось загрузить период'); }
+  if (a !== selFrom || b !== selTo) return;
+  const ok = list.filter(m => !m.cancelled), lbl = periodLabel(a, b);
+  $('#dFrom').value = a; $('#dTo').value = b; $('#dFrom').max = dkey(); $('#dTo').max = dkey();
   $('#dKpi').innerHTML = [
     ['Обедов ' + lbl, ok.length, 'var(--red)'], ['Сумма ' + lbl, money(sumP(ok)), 'var(--green)'],
     ['Обедов за месяц', all.length, 'var(--blue)'], ['К удержанию за месяц', money(sumP(all)), 'var(--orange)']
   ].map(k => '<div class="kpi" style="--c:' + k[2] + '"><span>' + esc(k[0]) + '</span><b>' + esc(k[1]) + '</b></div>').join('');
-  $('#dDayTitle').textContent = 'Кто обедал ' + (isT ? 'сегодня' : dateRu(d) + ' ' + d.slice(0, 4));
+  $('#dDayTitle').textContent = 'Кто обедал ' + lbl;
   $('#dDayCount').textContent = ok.length;
-  const srt = list.slice().sort((a, b) => a.time.localeCompare(b.time));
-  $('#dDayList').innerHTML = srt.length ? srt.map(m => '<li' + (m.cancelled ? ' style="opacity:.5;text-decoration:line-through"' : '') + '><time>' + esc(m.time) + '</time><span>' + esc(m.name) + '</span><span class="r">' + money(m.price) + '</span></li>').join('') : '<li class="muted">В этот день обедов не было</li>';
-  document.querySelectorAll('#dBars .b').forEach(b => b.classList.toggle('sel', b.dataset.day === d));
+  const srt = list.slice().sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time));
+  $('#dDayList').innerHTML = srt.length ? srt.slice(0, 1000).map(m => '<li' + (m.cancelled ? ' style="opacity:.5;text-decoration:line-through"' : '') + '><time' + (one ? '' : ' style="width:96px"') + '>' + (one ? '' : esc(shortRu(m.date)) + ' ') + esc(m.time) + '</time><span>' + esc(m.name) + '</span><span class="r">' + money(m.price) + '</span>' + (m.cancelled ? '<span class="small muted">отменён</span>' : '<button class="btn sm ghost danger" data-dcancel="' + esc(m.id) + '">Удалить</button>') + '</li>').join('') : '<li class="muted">За этот период обедов не было</li>';
+  document.querySelectorAll('#dBars .b').forEach(x => x.classList.toggle('sel', inSel(x.dataset.day)));
+  renderDay.list = list;
 }
-$('#dDate').addEventListener('change', () => { const v = $('#dDate').value; selDay = v && v <= dkey() ? v : dkey(); renderDash(); });
-$('#dTodayBtn').addEventListener('click', () => { selDay = dkey(); renderDash(); });
-$('#dBars').addEventListener('click', e => { const b = e.target.closest('.b'); if (b?.dataset.day && b.dataset.day <= dkey()) { selDay = b.dataset.day; renderDash(); } });
+function setPeriod(a, b) {
+  const t = dkey();
+  a = a && a <= t ? a : t; b = b && b <= t ? b : t;
+  if (a > b) [a, b] = [b, a];
+  selFrom = a; selTo = b; renderDash();
+}
+$('#dFrom').addEventListener('change', () => setPeriod($('#dFrom').value, $('#dTo').value < $('#dFrom').value ? $('#dFrom').value : $('#dTo').value));
+$('#dTo').addEventListener('change', () => setPeriod($('#dFrom').value > $('#dTo').value ? $('#dTo').value : $('#dFrom').value, $('#dTo').value));
+$('#dTodayBtn').addEventListener('click', () => setPeriod(dkey(), dkey()));
+$('#dMonthBtn').addEventListener('click', () => setPeriod(mkey() + '-01', dkey()));
+$('#dBars').addEventListener('click', e => { const b = e.target.closest('.b'); if (b?.dataset.day && b.dataset.day <= dkey()) setPeriod(b.dataset.day, b.dataset.day); });
+$('#dDayList').addEventListener('click', e => {
+  const id = e.target.closest('[data-dcancel]')?.dataset.dcancel; if (!id) return;
+  const m = (renderDay.list || []).find(x => x.id === id); if (!m) return;
+  confirmDlg('Удалить обед?', esc(m.name) + ', ' + esc(dateRu(m.date)) + ' ' + esc(m.time) + ' — ' + money(m.price) + '.<br>Удержание за этот обед не будет начислено. Запись останется зачёркнутой для истории.', 'Удалить', async () => {
+    const mref = doc(db, ...ownerPath(), 'meals', id), dref = doc(db, ...ownerPath(), 'daily', m.empId + '_' + m.date);
+    await runTransaction(db, async tx => {
+      const s = await tx.get(dref);
+      tx.update(mref, { cancelled: true, cancelledAt: serverTimestamp() });
+      if (s.exists()) tx.set(dref, { n: Math.max(0, s.data().n - 1), last: s.data().last });
+    });
+    rangeCache = {}; toast('Обед удалён'); renderDash();
+  });
+});
 function renderDash() {
   const all = live();
   renderDay();
@@ -207,7 +239,7 @@ function renderDash() {
   const now = new Date(), days = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate(), cnt = Array(days).fill(0);
   all.forEach(m => cnt[+m.date.slice(8) - 1]++);
   const mx = Math.max(1, ...cnt);
-  $('#dBars').innerHTML = cnt.map((c, i) => '<div class="b' + (i + 1 === now.getDate() ? ' today' : '') + (mkey() + '-' + pad(i + 1) === selDay ? ' sel' : '') + '" data-day="' + mkey() + '-' + pad(i + 1) + '" title="' + (i + 1) + ' число: ' + c + '"><i style="height:' + (c / mx * 100) + '%"></i><small>' + ((i + 1) % 5 === 0 || i === 0 ? i + 1 : '') + '</small></div>').join('');
+  $('#dBars').innerHTML = cnt.map((c, i) => '<div class="b' + (i + 1 === now.getDate() ? ' today' : '') + (inSel(mkey() + '-' + pad(i + 1)) ? ' sel' : '') + '" data-day="' + mkey() + '-' + pad(i + 1) + '" title="' + (i + 1) + ' число: ' + c + '"><i style="height:' + (c / mx * 100) + '%"></i><small>' + ((i + 1) % 5 === 0 || i === 0 ? i + 1 : '') + '</small></div>').join('');
 
   const by = {}; all.forEach(m => { (by[m.empId] ||= { name: m.name, n: 0, s: 0 }); by[m.empId].n++; by[m.empId].s += m.price; });
   const top = Object.values(by).sort((a, b) => b.s - a.s).slice(0, 6);
