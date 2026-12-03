@@ -16,7 +16,7 @@
 <meta name="apple-mobile-web-app-title" content="Столовая">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=Rubik:wght@600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=5">
+<link rel="stylesheet" href="app.css?v=6">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
@@ -89,7 +89,7 @@
     <main>
       <!-- Дашборд -->
       <section data-page="dash" hidden>
-        <div class="page-head"><h1>Сводка</h1><div class="row"><input type="date" id="dDate" aria-label="День" style="width:auto"><button class="btn" type="button" id="dTodayBtn">Сегодня</button></div></div>
+        <div class="page-head"><h1>Сводка</h1><div class="row"><label class="row" style="gap:6px;font-weight:500">с<input type="date" id="dFrom" aria-label="С даты" style="width:auto"></label><label class="row" style="gap:6px;font-weight:500">по<input type="date" id="dTo" aria-label="По дату" style="width:auto"></label><button class="btn" type="button" id="dTodayBtn">Сегодня</button><button class="btn" type="button" id="dMonthBtn">Месяц</button></div></div>
         <div class="card" id="onboard" hidden style="margin-bottom:16px">
           <h2>С чего начать</h2>
           <ol class="steps" id="obSteps"></ol>
@@ -185,6 +185,6 @@
 <div class="dlg" id="dlg" hidden><div class="in" id="dlgIn" role="dialog" aria-modal="true"></div></div>
 <div class="toast" id="toast" role="status"></div>
 
-<script type="module" src="app.js?v=5"></script>
+<script type="module" src="app.js?v=6"></script>
 </body>
 </html>
